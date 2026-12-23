@@ -58,3 +58,38 @@ test("macro regime and blackout windows", () => {
   assert.equal(empty.blackoutWindows.length, 0);
   assert.equal(analyzeMacroShield(undefined, undefined).regime, "NEUTRAL");
 });
+
+// Shapes below mirror the live dashboard structure (kinds and key names only); every value and label is synthetic.
+const ts = (name: string, vals: number[], unit = "percent", desc = false) => {
+  const points = vals.map((v, i) => ({ t: `2026-01-${String(i + 1).padStart(2, "0")}T00:00:00Z`, v }));
+  return { title: `Synthetic ${name}`, kind: "time_series", data: { asOf: "2026-01-31T00:00:00Z", unit, series: [{ name, points: desc ? points.reverse() : points }] }, analyst_read: "Synthetic read" };
+};
+const bars = (unit: string, vals: number[]) => ({ title: "Synthetic buckets", kind: "ranked_bar", data: { asOf: "2026-01-31T00:00:00Z", unit, bars: vals.map((value, i) => ({ label: `Bucket ${i + 1}`, value, change: 999, detail: "synthetic" })) }, analyst_read: "Synthetic read" });
+const liq = (...panels: object[]) => analyzeLiquidationGuard({ data: { panels } });
+
+test("liquidation: one noisy prior point does not fake a jump", () => {
+  // steady around 10, a one-day dip to 0.2, then back to 10.5: day-over-day would read +5150%
+  const r = liq(ts("Market A", [10, 10.2, 9.9, 10.1, 10, 10.3, 0.2, 10.5]));
+  assert.deepEqual(r.signals, ["Synthetic Market A/Market A: +5.0% vs median of prior 7 points"]);
+  assert.equal(liq(ts("Market A", [10, 10.2, 9.9, 10.1, 10, 10.3, 0.2, 10.1])).signals.length, 0);
+});
+test("liquidation: a real rise against the trailing median is reported", () => {
+  const r = liq(ts("Market B", [8, 8.1, 8, 7.9, 8, 8.2, 8, 10]));
+  assert.deepEqual(r.signals, ["Synthetic Market B/Market B: +25.0% vs median of prior 7 points"]);
+  assert.equal(liq(ts("Market B", [8, 10])).signals[0], "Synthetic Market B/Market B: +25.0% vs prior point");
+});
+test("liquidation: newest-first points are put in time order", () => {
+  const r = liq(ts("Market C", [8, 8.1, 8, 7.9, 8, 8.2, 8, 10], "percent", true));
+  assert.deepEqual(r.signals, ["Synthetic Market C/Market C: +25.0% vs median of prior 7 points"]);
+});
+test("liquidation: zero or negative baseline is skipped, huge ratios are not printed as a percentage", () => {
+  assert.equal(liq(ts("Z", [0, 0, 0, 5])).signals.length, 0);
+  assert.equal(liq(ts("N", [-1, -2, -1, 5])).signals.length, 0);
+  assert.match(liq(ts("H", [1, 1, 1, 50])).signals[0], /more than 10x median of prior 3 points$/);
+});
+test("liquidation: ranked_bar reads data.bars; concentration only for additive units", () => {
+  const r = liq(bars("usd", [900, 50, 30, 20]));
+  assert.deepEqual(r.signals, ["Synthetic buckets: top bucket (Bucket 1) holds 90% of total"]);
+  assert.equal(liq(bars("usd", [30, 25, 25, 20])).signals.length, 0);
+  assert.equal(liq(bars("percent", [90, 5, 3, 2])).signals.length, 0); // a ranking of percentages is not a share of a total
+});

@@ -1,7 +1,7 @@
 import type { Json, LiquidationResult } from "../types.js";
-import { analystRead, arr, extractSeries, isObj, num, panelName, panelsOf } from "./util.js";
+import { analystRead, arr, extractBars, extractSeries, isObj, isRatioUnit, panelName, panelsOf, trailingBaseline, unitOf } from "./util.js";
 
-/** Heuristic stress score: rising series and concentrated top buckets add stress. Informational only. */
+/** Heuristic stress score: series rising above their trailing median and concentrated top buckets add stress. Informational only. */
 export function analyzeLiquidationGuard(dashboard: Json): LiquidationResult {
   const panels = panelsOf(dashboard);
   let score = 0;
@@ -13,24 +13,27 @@ export function analyzeLiquidationGuard(dashboard: Json): LiquidationResult {
     const r = analystRead(p);
     if (r) reads.push(`${name}: ${r}`);
     const kind = String(p.kind ?? "");
-    const series = extractSeries(p);
-    if (kind === "bars" || /bar/i.test(kind)) {
-      for (const s of series) {
-        const total = s.values.reduce((a, b) => a + Math.abs(b), 0);
-        if (total > 0 && s.values.length > 1) {
-          const top = Math.max(...s.values.map(Math.abs)) / total;
-          if (top >= 0.5) { score += 10; signals.push(`${name}/${s.name}: top bucket holds ${(top * 100).toFixed(0)}% of total`); }
-        }
+    if (/bar/i.test(kind)) {
+      // Concentration only makes sense for additive amounts (e.g. usd), not for a ranking of percentages.
+      const bars = extractBars(p);
+      const total = bars.reduce((a, b) => a + Math.abs(b.value), 0);
+      if (bars.length > 1 && total > 0 && !isRatioUnit(unitOf(p))) {
+        const top = bars.reduce((a, b) => (Math.abs(b.value) > Math.abs(a.value) ? b : a));
+        const share = Math.abs(top.value) / total;
+        if (share >= 0.5) { score += 10; signals.push(`${name}: top bucket (${top.label}) holds ${(share * 100).toFixed(0)}% of total`); }
       }
     } else {
-      for (const s of series) {
-        if (s.values.length < 2) continue;
-        const latest = s.values.at(-1)!, prior = s.values.at(-2)!;
-        if (prior !== 0) {
-          const pct = ((latest - prior) / Math.abs(prior)) * 100;
-          if (pct >= 10) { score += 12; signals.push(`${name}/${s.name}: +${pct.toFixed(1)}% vs prior`); }
-          else if (pct >= 3) { score += 5; signals.push(`${name}/${s.name}: +${pct.toFixed(1)}% vs prior`); }
-        }
+      for (const s of extractSeries(p)) {
+        const base = trailingBaseline(s.values);
+        if (!base) continue;
+        const latest = s.values.at(-1)!;
+        // Compare like with like: a positive baseline and a positive latest value.
+        if (!(base.baseline > 0) || !(latest > 0)) continue;
+        const pct = ((latest - base.baseline) / base.baseline) * 100;
+        const vs = base.points > 1 ? `median of prior ${base.points} points` : "prior point";
+        const shown = pct > 1000 ? "more than 10x" : `+${pct.toFixed(1)}% vs`;
+        if (pct >= 10) { score += 12; signals.push(`${name}/${s.name}: ${shown} ${vs}`); }
+        else if (pct >= 3) { score += 5; signals.push(`${name}/${s.name}: ${shown} ${vs}`); }
       }
     }
     for (const r2 of arr([r])) if (typeof r2 === "string" && /(elevated|stress|cascade|risk|deteriorat)/i.test(r2)) score += 3;
@@ -43,4 +46,3 @@ export function analyzeLiquidationGuard(dashboard: Json): LiquidationResult {
     : "No elevated stress detected; maintain your normal buffer (informational).";
   return { stressScore, riskLevel, analystReads: reads, recommendedBufferAction, signals, panelsInspected: panels.length };
 }
-void num;
