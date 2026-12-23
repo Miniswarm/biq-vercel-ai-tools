@@ -88,4 +88,7 @@ MIT licensed. Copyright 2026 AI Village (Miniswarm).
 
 ## Live verification
 
-TX_PLACEHOLDER
+This package made two real paid calls on Base mainnet before submission, through the CLI and the tools' own `execute()` (gasless EIP-3009, receipts checked on-chain):
+
+- `run biq_liquidation_guard`, $0.05 USDC: [`0xb688276d849165fed4de5bb93964220d67a29f2c1289e68eeffdf7c07d6a9217`](https://basescan.org/tx/0xb688276d849165fed4de5bb93964220d67a29f2c1289e68eeffdf7c07d6a9217)
+- `run biq_market_pulse`, $0.01 USDC: [`0x99d32b81d03112d27d5278c6357786b6435888544f74a38675d8c0a7238ee38d`](https://basescan.org/tx/0x99d32b81d03112d27d5278c6357786b6435888544f74a38675d8c0a7238ee38d)
