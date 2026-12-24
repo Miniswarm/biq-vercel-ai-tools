@@ -19,7 +19,7 @@ Every paid tool accepts `dryRun: true` (price quote and policy check, nothing si
 
 ## Quickstart (clean-folder paid call in 4 steps)
 
-1. Clone and install with locked dependencies (Node.js >= 20):
+1. Clone and install with locked dependencies (Node.js >= 22):
    ```bash
    git clone https://github.com/Miniswarm/biq-vercel-ai-tools.git
    cd biq-vercel-ai-tools
